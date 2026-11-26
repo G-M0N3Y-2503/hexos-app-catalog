@@ -383,6 +383,11 @@
           "role": "visibility",
           "type": "appInstalled",
           "app": "authentik"
+        },
+        {
+          "role": "availability",
+          "type": "appRunning",
+          "app": "authentik"
         }
       ],
       "rerun": "idempotent",
