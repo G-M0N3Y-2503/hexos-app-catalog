@@ -381,6 +381,7 @@
       "title": "Enable SSO with Authentik",
       "description": "Creates an OAuth2 client in Authentik and configures Nextcloud to sign in via it.",
       "events": [
+        "onAfterInstall",
         "userAction"
       ],
       "kind": "connect",
@@ -398,7 +399,8 @@
       "retries": 2,
       "surfaces": [
         "card"
-      ]
+      ],
+      "optional": true
     }
   ]
 }
