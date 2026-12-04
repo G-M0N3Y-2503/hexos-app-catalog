@@ -6,18 +6,6 @@ import type { ContextMount } from "../_lib/hook_context";
 export interface SsoManifest {
   version: number;
   generatedBy: string;
-  issuer: string;
-  /**
-   * Canonical authentik OIDC endpoints for the shared /application/o server.
-   * Endpoints are shared across all providers — the client_id selects the
-   * provider/application. The hub populates this via `discoverOidc(issuer)`,
-   * the same source of truth the spokes use.
-   */
-  oidc: AuthentikOidcEndpoints;
-  ldap: {
-    endpoint: string;
-    baseDn: string;
-  };
   token: string;
 }
 

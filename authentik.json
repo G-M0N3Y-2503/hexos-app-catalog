@@ -42,8 +42,8 @@
       "templates": "$HOST_PATH($LOCATION(ApplicationsPerformance)/authentik/templates)"
     },
     "additional_envs": {
-      "AUTHENTIK_BOOTSTRAP_TOKEN": "hexos-sso",
-      "AUTHENTIK_SECRET_KEY": "$RANDOM_STRING(64)"
+      "AUTHENTIK_SECRET_KEY": "$RANDOM_STRING(64)",
+      "AUTHENTIK_BOOTSTRAP_TOKEN": "$RANDOM_STRING(64)"
     }
   },
   "hooks": [

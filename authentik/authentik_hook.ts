@@ -1,25 +1,26 @@
 // Sibling files are inlined into each bundle by the bundler.
 import { mkdirSync, writeFileSync, chmodSync } from "node:fs";
-import { dirname } from "node:path";
 
 import type { ContextMount, HookContext } from "../_lib/hook_context";
-import { authHeaders, discoverOidc } from "./client";
+import { authHeaders } from "./client";
+import type { SsoManifest } from "./types";
 import { BLUEPRINT_YAML } from "./blueprint";
 
 const BLUEPRINT_FILENAME = "hexos-sso-blueprint.yaml";
 const MANIFEST_FILENAME = "hexos-sso-manifest.json";
-const BOOTSTRAP_TOKEN = "hexos-sso";
-
-/**
- * Well-known path where the manifest is ALSO written, so consumer hooks can
- * discover it without knowing the authentik install location. Consumer hooks
- * hardcode this same constant (type-only sharing isn't possible at runtime).
- */
-const SHARED_MANIFEST_PATH = "/mnt/.ix-apps/sso/manifest.json";
 
 /** A mount is matched by its fixed container path, falling back to a host path suffix. */
 function findMount(mounts: ContextMount[], containerPath: string, hostSuffix: string = containerPath): ContextMount | undefined {
   return mounts.find((m) => m.containerPath === containerPath || m.hostPath.endsWith(hostSuffix));
+}
+
+/**
+ * authentik's LDAP outpost listens on the web host's fixed port 389 (non-TLS).
+ * Derived once so the manifest and the install report can't drift apart.
+ */
+function ldapEndpoint(base: string): string {
+  const host = base.replace(/^https?:\/\//, "").split(":")[0];
+  return `ldap://${host}:389`;
 }
 
 export async function afterInstall(ctx: HookContext) {
@@ -69,8 +70,9 @@ export async function afterInstall(ctx: HookContext) {
   ctx.log(`Blueprint written to ${blueprintPath}`);
   await ctx.emitCheckpoint("writeBlueprint");
 
-  // 3. Write the SSO manifest. Consumer install hooks read this file to learn the
-  // issuer and OIDC endpoint URLs. Client creation happens on-demand via
+  // 3. Write the SSO manifest. Consumer install hooks read this file to learn
+  // the issuer and the bootstrap token; spokes re-derive the OIDC endpoints
+  // from the issuer themselves. Client creation happens on-demand via
   // authentik API calls from spoke hooks at connection time.
   const data = findMount(ctx.mounts, "/data");
   if (!data) {
@@ -80,19 +82,43 @@ export async function afterInstall(ctx: HookContext) {
   }
 
   // ctx.baseUrl is the TrueNAS-assigned URL (includes port), used identically across all hooks in the catalog.
-  const base = ctx.baseUrl.replace(/\/[^/]*$/, "");
-  const manifest = {
+  // Kept as the server root (trailing-slash trimmed) for the LDAP endpoint
+  // reported below; the SSO issuer itself is resolved by spokes from the
+  // installed authentik URL at read-time.
+  const base = ctx.baseUrl.replace(/\/+$/, "");
+  // The bootstrap bearer token is authentik's own AUTHENTIK_BOOTSTRAP_TOKEN,
+  // read from the app's generated app values. That is the single source of
+  // truth: HexOS generated a strong 64-character secret at install time
+  // ($RANDOM_STRING(64)), and authentik's first-start bootstrap blueprint
+  // seeds a real, non-expiring API token whose key is that exact value —
+  // no install question can ever drift from it.
+  if (typeof ctx.getAppValues !== "function") {
+    ctx.fail("This HexOS build cannot read app values, so the SSO bootstrap token is unavailable. Update HexOS and re-run the SSO install.", [
+      { label: "Reason", value: "app values are unavailable on this server" },
+    ]);
+  }
+  const values = (await ctx.getAppValues!()) ?? {};
+  const authentikValues = (values.authentik ?? {}) as {
+    additional_envs?: Array<{ name?: string; value?: string }> | Record<string, string>;
+  };
+  const envs = authentikValues.additional_envs;
+  const tokenEnv = Array.isArray(envs)
+    ? envs.find((env) => env.name === "AUTHENTIK_BOOTSTRAP_TOKEN")?.value
+    : envs?.AUTHENTIK_BOOTSTRAP_TOKEN;
+  const token = String(tokenEnv ?? "").trim();
+  if (!token) {
+    ctx.fail("The SSO bootstrap token (authentik AUTHENTIK_BOOTSTRAP_TOKEN) is empty. Check the authentik app's environment and re-run the SSO install.", [
+      { label: "Field", value: "AUTHENTIK_BOOTSTRAP_TOKEN" },
+    ]);
+  }
+  // The manifest carries the one value spokes cannot derive themselves: the
+  // bootstrap token. Spokes resolve the issuer from the installed authentik
+  // URL (ctx.getInstalledAppUrl) and re-derive the OIDC endpoints from it via
+  // the shared discoverOidc() helper.
+  const manifest: SsoManifest = {
     version: 1,
     generatedBy: "hexos-authentik",
-    issuer: base,
-    // Derive from the shared discoverOidc() so the manifest and every spoke
-    // share one source of truth for the OIDC endpoint paths.
-    oidc: discoverOidc(base).oidc,
-    ldap: {
-      endpoint: `ldap://${base.replace(/^https?:\/\//, "").split(":")[0]}:389`,
-      baseDn: "dc=ldap,dc=goauthentik,dc=io",
-    },
-    token: BOOTSTRAP_TOKEN,
+    token,
   };
   const manifestJson = JSON.stringify(manifest, null, 2) + "\n";
 
@@ -119,23 +145,12 @@ export async function afterInstall(ctx: HookContext) {
     ]);
   }
   ctx.log(`SSO manifest written to ${manifestPath}`);
-
-  // Also write to a well-known shared path so consumer hooks can discover it
-  // without knowing the authentik install location. Non-fatal if the directory
-  // isn't writable (the per-app copy is still available).
-  try {
-    mkdirSync(dirname(SHARED_MANIFEST_PATH), { recursive: true });
-    writeManifestFile(SHARED_MANIFEST_PATH);
-    ctx.log(`SSO manifest also written to ${SHARED_MANIFEST_PATH}`);
-  } catch (error) {
-    ctx.log(`NOTE: couldn't write shared manifest to ${SHARED_MANIFEST_PATH}: ${error}`);
-  }
   await ctx.emitCheckpoint("writeManifest");
 
   // 4. Verify the blueprint was reconciled by polling for the LDAP outpost. Instead of
   // a blind sleep, we wait until the outpost appears in the API (up to a timeout).
   const apiBase = `${ctx.baseUrl}/api/v3`;
-  const apiHeaders = authHeaders(BOOTSTRAP_TOKEN);
+  const apiHeaders = authHeaders(token);
 
   ctx.log("Polling for LDAP outpost creation (blueprint reconciliation)");
   const reconciliationTimeout = 60_000; // max total wait
@@ -143,8 +158,9 @@ export async function afterInstall(ctx: HookContext) {
   const deadline = Date.now() + reconciliationTimeout;
   let outpostFound = false;
   while (Date.now() < deadline) {
+    let res: Response;
     try {
-      const res = await fetch(
+      res = await fetch(
         `${apiBase}/outposts/?slug=truenas`,
         { headers: apiHeaders, signal: AbortSignal.timeout(5_000) },
       );
@@ -157,7 +173,22 @@ export async function afterInstall(ctx: HookContext) {
         }
       }
     } catch {
-      // API not ready yet — keep polling
+      // API not ready yet (connection refused / DNS) — keep polling
+      await ctx.sleep(pollInterval);
+      continue;
+    }
+    // A 401/403 is an authorization decision, not a "not provisioned yet"
+    // state: the bootstrap token is being rejected. Fail loudly instead of
+    // polling to the deadline and logging a warning. (Outside the try/catch
+    // so ctx.fail's throw isn't swallowed.)
+    if (res.status === 401 || res.status === 403) {
+      ctx.fail(
+        "Authentik rejected its own API secret (AUTHENTIK_BOOTSTRAP_TOKEN from the app's environment, 401/403). Verify the authentik app's environment and re-run the SSO install.",
+        [
+          { label: "HTTP status", value: String(res.status) },
+          { label: "Token source", value: "authentik AUTHENTIK_BOOTSTRAP_TOKEN" },
+        ],
+      );
     }
     await ctx.sleep(pollInterval);
   }
@@ -165,24 +196,40 @@ export async function afterInstall(ctx: HookContext) {
     ctx.log("WARNING: LDAP outpost not found via API after polling — it may still be provisioning");
   }
 
-  try {
-    // OpenAPI drift check: warn if endpoint layout changed under us.
-    const openapi: { paths?: Record<string, unknown> } = await (
-      await fetch(`${apiBase}/openapi.json`, { headers: apiHeaders, signal: AbortSignal.timeout(10_000) })
-    ).json();
-    const expectedPaths = ["/providers/oauth2/", "/outposts/", "/core/application/"];
-    const missing = expectedPaths.filter((p) => !(p in (openapi.paths ?? {})));
-    if (missing.length > 0) {
-      ctx.log(`WARNING: expected API paths missing from OpenAPI (possible version drift): ${missing.join(", ")}`);
+  {
+    // OpenAPI drift check: fail loudly if the token is rejected, warn if the
+    // endpoint layout changed under us.
+    let res: Response | undefined;
+    try {
+      res = await fetch(`${apiBase}/openapi.json`, { headers: apiHeaders, signal: AbortSignal.timeout(10_000) });
+    } catch (error) {
+      ctx.log(`WARNING: API verification skipped: ${error}`);
     }
-  } catch (error) {
-    ctx.log(`WARNING: API verification skipped: ${error}`);
+    if (res) {
+      if (res.status === 401 || res.status === 403) {
+        ctx.fail(
+          "Authentik rejected its own API secret (AUTHENTIK_BOOTSTRAP_TOKEN from the app's environment, 401/403). Verify the authentik app's environment and re-run the SSO install.",
+          [
+            { label: "HTTP status", value: String(res.status) },
+            { label: "Token source", value: "authentik AUTHENTIK_BOOTSTRAP_TOKEN" },
+          ],
+        );
+      }
+      if (res.ok) {
+        const openapi: { paths?: Record<string, unknown> } = await res.json();
+        const expectedPaths = ["/providers/oauth2/", "/outposts/", "/core/application/"];
+        const missing = expectedPaths.filter((p) => !(p in (openapi.paths ?? {})));
+        if (missing.length > 0) {
+          ctx.log(`WARNING: expected API paths missing from OpenAPI (possible version drift): ${missing.join(", ")}`);
+        }
+      }
+    }
   }
   await ctx.emitCheckpoint("verifyApi");
 
   // 5. Report the connection details the user needs for TrueNAS LDAP config.
   ctx.log(`Authentik web:      ${ctx.baseUrl}`);
-  ctx.log(`LDAP endpoint:      ldap://${base.replace(/^https?:\/\//, "").split(":")[0]}:389`);
+  ctx.log(`LDAP endpoint:      ${ldapEndpoint(base)}`);
   ctx.log(`Base DN:            dc=ldap,dc=goauthentik,dc=io`);
   ctx.log(`Service account DN: cn=ldapservice,ou=users,dc=ldap,dc=goauthentik,dc=io`);
   ctx.log(`Spoke manifest:     ${manifestPath}`);

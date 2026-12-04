@@ -59,11 +59,9 @@ entries:
         - truenas
 
   # LDAP Group — all LDAP-bound users go here so spokes can manage access via group policies
-  - model: authentik_core.user
+  - model: authentik_core.group
     identifiers:
-      username: hexos-ldap-group
+      name: hexos-ldap-group
     attrs:
-      name: HexOS LDAP Group
-      is_active: true
-      username: hexos-ldap-group
+      name: hexos-ldap-group
 `;

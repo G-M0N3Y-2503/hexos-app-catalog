@@ -104,7 +104,7 @@ export async function afterInstall(ctx: HookContext) {
 
   const isConfigured = async (spoke: SpokeContext): Promise<boolean> => {
     try {
-      const content = readFileSync(`${configPath}/config.php`, "utf-8");
+      const content = readFileSync(configPath, "utf-8");
       return content.includes(`'oidc_login_client_id' => '${spoke.provider.client_id}'`);
     } catch {
       return false;

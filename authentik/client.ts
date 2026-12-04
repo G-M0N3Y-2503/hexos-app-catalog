@@ -74,32 +74,28 @@ export async function getApplication(
 
 /** Manifest filename written into authentik's data volume by the hub. */
 export const MANIFEST_FILENAME = "hexos-sso-manifest.json";
-/** Fallback location the hub also writes to, on TrueNAS/HexOS shared storage. */
-export const SHARED_MANIFEST_PATH = "/mnt/.ix-apps/sso/manifest.json";
-
 /**
- * Resolve the manifest path from the platform.
- * Priority:
- *   1. Platform discovery: authentik's data mount → manifest file
- *   2. Hardcoded shared path: /mnt/.ix-apps/sso/manifest.json
+ * Resolve the manifest path from the platform: authentik's data mount →
+ * manifest file. Returns undefined when the data mount can't be discovered.
  */
-export async function ssoManifestPath(ctx: { getInstalledAppMounts?: (appId: string) => Promise<ContextMount[]> | ContextMount[] }): Promise<string> {
-  if (ctx.getInstalledAppMounts) {
-    try {
-      const dataMount = (await ctx.getInstalledAppMounts("authentik")).find(
-        (m) => m.containerPath?.includes("data") || m.containerPath === "/data",
-      );
-      if (dataMount?.localPath) return join(dataMount.localPath, MANIFEST_FILENAME);
-    } catch {
-      /* fall through to the shared path */
-    }
+export async function ssoManifestPath(ctx: { getInstalledAppMounts?: (appId: string) => Promise<ContextMount[]> | ContextMount[] }): Promise<string | undefined> {
+  if (!ctx.getInstalledAppMounts) return undefined;
+  try {
+    const dataMount = (await ctx.getInstalledAppMounts("authentik")).find(
+      (m) => m.containerPath?.includes("data") || m.containerPath === "/data",
+    );
+    if (dataMount?.localPath) return join(dataMount.localPath, MANIFEST_FILENAME);
+  } catch {
+    /* discovery failed — caller reports a missing manifest */
   }
-  return SHARED_MANIFEST_PATH;
+  return undefined;
 }
 
 /**
  * Parse and validate a manifest.json string.
- * Validates version === 1, throws on mismatch.
+ * Validates version === 1 and the presence of `token`,
+ * throwing on any mismatch. The issuer is not carried in the manifest —
+ * spokes derive it from authentik's installed URL at read time.
  */
 export function parseManifest(raw: string): SsoManifest {
   let manifest: unknown;
@@ -122,42 +118,41 @@ export function parseManifest(raw: string): SsoManifest {
       "You may need to update HexOS or contact support.",
     );
   }
+  if (typeof m.token !== "string" || m.token.trim().length === 0) {
+    throw new Error("SSO manifest is missing the 'token' field");
+  }
   return m as unknown as SsoManifest;
 }
 
 /**
- * Read the shared SSO manifest from the platform.
- * Priority:
- *   1. Platform discovery: ctx.getInstalledAppMounts("authentik") → find data mount → manifest file
- *   2. Hardcoded shared path: /mnt/.ix-apps/sso/manifest.json
- *   3. Throw if neither is available
+ * Read the SSO manifest from authentik's data mount. The mount is discovered
+ * via the platform — there is no hardcoded fallback path — so a missing path
+ * means authentik isn't installed or the hub hook hasn't run yet.
  */
 export async function readManifest(ctx: {
   getInstalledAppMounts?: (appId: string) => Promise<ContextMount[]> | ContextMount[];
 }): Promise<SsoManifest> {
-  const candidates: string[] = [];
-  const discovered = await ssoManifestPath(ctx);
-  if (discovered) candidates.push(discovered);
-  if (!candidates.includes(SHARED_MANIFEST_PATH)) candidates.push(SHARED_MANIFEST_PATH);
-
-  const seen = new Set<string>();
-  const errors: string[] = [];
-  for (const mpath of candidates) {
-    if (seen.has(mpath)) continue;
-    seen.add(mpath);
-    if (!existsSync(mpath)) continue;
-    try {
-      return parseManifest(readFileSync(mpath, "utf-8"));
-    } catch (e: unknown) {
-      errors.push(`${mpath}: ${e instanceof Error ? e.message : String(e)}`);
-    }
+  const manifestPath = await ssoManifestPath(ctx);
+  if (!manifestPath) {
+    throw new Error(
+      "Couldn't locate authentik's data mount. " +
+      "Is authentik installed and has the hub hook run?",
+    );
   }
-
-  throw new Error(
-    `No readable SSO manifest found at: ${[...seen].join(", ")}. ` +
-    "Is authentik installed and has the hub hook run? " +
-    (errors.length ? `Parse errors — ${errors.join("; ")}` : ""),
-  );
+  if (!existsSync(manifestPath)) {
+    throw new Error(
+      `No SSO manifest found at ${manifestPath}. ` +
+      "Is authentik installed and has the hub hook run?",
+    );
+  }
+  try {
+    return parseManifest(readFileSync(manifestPath, "utf-8"));
+  } catch (e: unknown) {
+    throw new Error(
+      `Failed to read SSO manifest at ${manifestPath}: ` +
+      (e instanceof Error ? e.message : String(e)),
+    );
+  }
 }
 
 /**
@@ -216,6 +211,8 @@ export async function createSsoApp(
  *
  * All spokes call this so no app hook ever hardcodes authentik's internal paths.
  * The discovery URL is what most OIDC clients can consume directly.
+ * The endpoint paths are version-pinned to authentik's current layout; the hub's
+ * OpenAPI drift check (authentik_hook.ts) warns if they change.
  */
 export function discoverOidc(issuer: string): { discoveryUrl: string; oidc: AuthentikOidcEndpoints } {
   const base = issuer.replace(/\/+$/, "");
@@ -372,6 +369,8 @@ export async function runSsoFlow(
     log: (msg: string) => void;
     emitCheckpoint: (id: string) => Promise<void>;
     getInstalledAppMounts: (appId: string) => Promise<ContextMount[]> | ContextMount[];
+    getInstalledAppUrl: (appId: string) => Promise<string | null>;
+    fail: (msg: string, details?: Array<{ label: string; value: string }>) => never;
   },
   config: RunSsoFlowConfig,
   appUrl: string,
@@ -399,12 +398,20 @@ export async function runSsoFlow(
 
   // 1. Read & validate manifest.
   const manifest = await readManifest(ctx);
-  ctx.log(`SSO manifest read: version=${manifest.version}, issuer=${manifest.issuer}`);
+  ctx.log(`SSO manifest read: version=${manifest.version}`);
   await ctx.emitCheckpoint("readManifest");
 
-  // 2. Derive the issuer, admin API base, and canonical OIDC endpoints.
-  const issuer = manifest.issuer.replace(/\/+$/, "");
+  // 2. Resolve authentik's installed URL — the issuer — and derive the
+  //    admin API base and canonical OIDC endpoints from it.
+  const authentikUrl = await ctx.getInstalledAppUrl("authentik");
+  if (!authentikUrl) {
+    ctx.fail("No URL found for authentik. Is authentik installed?", [
+      { label: "Installed apps", value: "(unable to enumerate)" },
+    ]);
+  }
+  const issuer = authentikUrl.replace(/\/+$/, "");
   const apiBase = `${issuer}/api/v3`;
+  ctx.log(`authentik issuer resolved: ${issuer}`);
   const token = manifest.token;
   const { discoveryUrl, oidc } = discoverOidc(issuer);
 
