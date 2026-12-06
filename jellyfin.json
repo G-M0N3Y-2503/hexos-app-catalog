@@ -391,6 +391,11 @@
           "role": "availability",
           "type": "appRunning",
           "app": "authentik"
+        },
+        {
+          "role": "availability",
+          "type": "appRunning",
+          "app": "jellyfin"
         }
       ],
       "rerun": "idempotent",

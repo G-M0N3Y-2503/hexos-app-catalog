@@ -2,7 +2,7 @@
   "version": 6,
   "script": {
     "version": "1.1.0",
-    "changeLog": "Upgraded to V6 install script format with hooks section for SSO support"
+    "changeLog": "You can sign in to Immich with your Authentik account, and the install script moved to the v6 format"
   },
   "requirements": {
     "locations": ["ApplicationsPerformance", "Photos"],
@@ -77,6 +77,11 @@
           "role": "availability",
           "type": "appRunning",
           "app": "authentik"
+        },
+        {
+          "role": "availability",
+          "type": "appRunning",
+          "app": "immich"
         }
       ],
       "rerun": "idempotent",

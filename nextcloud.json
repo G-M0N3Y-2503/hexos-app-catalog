@@ -398,6 +398,11 @@
           "role": "availability",
           "type": "appRunning",
           "app": "authentik"
+        },
+        {
+          "role": "availability",
+          "type": "appRunning",
+          "app": "nextcloud"
         }
       ],
       "rerun": "idempotent",
