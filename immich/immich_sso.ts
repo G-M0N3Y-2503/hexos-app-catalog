@@ -24,7 +24,8 @@ const CALLBACK_PATH = "/web/auth/openid-form";
  * Ask the user to paste Immich's Admin API Key from Settings (copied from Immich UI).
  *
  * The Admin API Key is auto-generated on first run and shown once in Immich Settings.
- * Immich does not store it in a file the hook can read.
+ * Immich does not store it in a file the hook can read, so a re-run — or the hook's own
+ * retries — asks again rather than replaying an answer from an earlier attempt.
  */
 async function getAdminApiKey(ctx: HookContext): Promise<string> {
   const answers = await ctx.askForInputs([

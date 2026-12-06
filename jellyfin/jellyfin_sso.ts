@@ -18,8 +18,7 @@ import {
  *    platform-brokered partner credential.
  * 2. Call authentik's API to create an on-demand OAuth2 provider and application.
  *    Authentik generates unique client_id/client_secret.
- * 3. Create a dedicated Jellyfin user from the OIDC claims (if not already exists).
- * 4. Write Jellyfin's OpenIdConnect settings via its own API.
+ * 3. Write Jellyfin's OpenIdConnect settings via its own API.
  */
 
 /** Build Jellyfin's OIDC config. Exported for unit testing in _lib/. */
