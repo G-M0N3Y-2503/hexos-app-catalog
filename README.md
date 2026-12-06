@@ -141,18 +141,6 @@ Every value must match `^(\d+)(MBRAM|GBRAM|GBVRAM|MB|GB|CORE)$` or be the litera
 }
 ```
 
-### An app that is only useful with another
-
-Some apps do nothing on their own — Immich, Jellyfin and Nextcloud pair with Authentik to sign people in, and an opencode or openclaw install needs Ollama to serve a model. `requirements.contained` names that app, and carries a single `partner` key:
-
-```json
-"requirements": {
-  "contained": { "partner": "authentik" }
-}
-```
-
-It is advisory: the validator does not check it and nothing enforces the pair, so an owner can still use the installed app alone. What actually gates a pairing is the hook conditions on its card (see [A hook's row on the app's card](#a-hooks-row-on-the-apps-card)), so a connect hook must name both apps there.
-
 ## The port players join on
 
 ### Several copies of an app
