@@ -1,12 +1,15 @@
 // Shared HTTP client for authentik API operations.
 // Eliminates duplicate request/error-handling across spoke hooks.
 //
-// Every call here is brokered through ctx.partnerRequest("authentik", url): the
-// platform attaches authentik's per-install credential, so no token appears
-// anywhere in this file. The one exception is authentik_hook.ts — the installer
-// runs before the platform has seeded a partner credential for authentik
-// itself, so it reads the bootstrap `$PARTNER_TOKEN()` value out of
-// getAppValues() and sets the header itself (see that file).
+// Every authentik call in this file is brokered through
+// ctx.partnerRequest("authentik", url): the platform attaches authentik's
+// per-install credential, so no token appears in this file. Spokes reach their
+// *own* app via callAppApi() instead: partnerRequest resolves credentials for
+// other, connected apps, so a self-call is partnerRequest's not, and every hook
+// in this catalog makes one with a plain fetch. authentik_hook.ts likewise uses
+// a plain fetch with its `$PARTNER_TOKEN()` value read back from
+// getAppValues(); that macro is only permitted inside app_values, so the
+// read-back is how a hook reaches its own credential.
 //
 // Each hook script compiles standalone, so the client is inlined into each
 // bundle (the code stays small). Type imports are handled via types.ts.
