@@ -25,7 +25,7 @@ import type { ContextMount } from "../_lib/hook_context";
  * `undefined` (the resource simply doesn't exist yet); any other non-2xx throws
  * with the body so the failure is diagnosable.
  */
-export async function authentikRequest<T>(
+async function authentikRequest<T>(
   ctx: { partnerRequest: (partnerId: string, url: string, init?: RequestInit) => Promise<Response> },
   apiBase: string,
   method: "GET" | "POST" | "PATCH" | "DELETE",
@@ -87,7 +87,7 @@ async function requireFlowPk(ctx: AuthentikCtx, apiBase: string, slug: string): 
 }
 
 /** Get a provider-linked application by slug from authentik API (v3). */
-export async function getApplication(ctx: AuthentikCtx, apiBase: string, slug: string): Promise<AuthentikApplication | undefined> {
+async function getApplication(ctx: AuthentikCtx, apiBase: string, slug: string): Promise<AuthentikApplication | undefined> {
   return authentikRequest<AuthentikApplication>(ctx, apiBase, "GET", `/core/application/${encodeURIComponent(slug)}/`);
 }
 
@@ -106,7 +106,7 @@ export async function getApplication(ctx: AuthentikCtx, apiBase: string, slug: s
  *    repairing the link if a previous attempt left the application orphaned.
  * 3. Return both resources.
  */
-export async function createSsoApp(ctx: AuthentikCtx, apiBase: string, config: SpokeSsoConfig): Promise<SpokeSsoResult> {
+async function createSsoApp(ctx: AuthentikCtx, apiBase: string, config: SpokeSsoConfig): Promise<SpokeSsoResult> {
   const { providerName, appSlug, redirectUri } = config;
 
   const authorizationFlow = await requireFlowPk(ctx, apiBase, AUTHORIZATION_FLOW_SLUG);
@@ -212,7 +212,7 @@ async function readSpokeEndpoints(
  * Log an SSO configuration completion summary.
  * Each hook calls this once after runSsoFlow returns.
  */
-export function logSsoSummary(
+function logSsoSummary(
   ctx: {
     log: (msg: string) => void;
     appTitle: string;
@@ -266,8 +266,10 @@ export async function requireAppInfo(
 
   const mounts = await ctx.getInstalledAppMounts(appId);
   if (mounts.length === 0) {
+    // Nothing to enumerate here — the mount list is empty by definition, so
+    // say that rather than printing a blank line of paths.
     ctx.fail(`No mounts found for ${appId}. Is ${appTitle} installed?`, [
-      { label: "Mounts inspected", value: mirrors(mounts, 5) + (mounts.length > 5 ? "…" : "") },
+      { label: "Mounts inspected", value: "(none — is the app installed?)" },
     ]);
   }
 
@@ -316,13 +318,6 @@ export async function callAppApi<T = Record<string, unknown>>(opts: {
   return text ? (JSON.parse(text) as T) : (undefined as T);
 }
 
-// ── private helpers ─────────────────────────────────────────────────
-
-/** Format mount paths for diagnostic output. */
-function mirrors(mounts: ContextMount[], limit: number): string {
-  return mounts.slice(0, limit).map((m) => m.hostPath).join(", ");
-}
-
 /**
  * Lifecycle runner for SSO spoke hooks.
  *
@@ -337,7 +332,7 @@ function mirrors(mounts: ContextMount[], limit: number): string {
  *
  * Returns the constructed SpokeContext so callers can log summary info.
  */
-export async function runSsoFlow(
+async function runSsoFlow(
   ctx: {
     partnerRequest: (partnerId: string, url: string, init?: RequestInit) => Promise<Response>;
     registerCheckpoints: (cpts: { id: string; message: string }[]) => Promise<void>;
