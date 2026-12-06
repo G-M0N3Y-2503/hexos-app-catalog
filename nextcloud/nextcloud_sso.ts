@@ -1,10 +1,10 @@
 // Sibling files are type imports only: each script compiles standalone.
 import { readFileSync, writeFileSync, chmodSync } from "node:fs";
 
-import type { ContextMount, HookContext } from "../_lib/hook_context";
+import type { HookContext } from "../_lib/hook_context";
 import type { SpokeContext } from "../authentik/types";
 import {
-  configMount as _configMount,
+  configMount,
   requireAppInfo,
   defineSsoSpoke,
 } from "../authentik/client";
@@ -18,15 +18,6 @@ import {
  * 3. Write Nextcloud's OIDC configuration into config/config.php.
  * 4. Enable the oidc_login app via OCC.
  */
-
-/** Resolve Nextcloud's HTML mount — prefer /www/nextcloud, fall back to containerPath. */
-const configMount = (mounts: ContextMount[]): ContextMount | undefined =>
-  _configMount(mounts, [
-    (m) => m.localPath.endsWith("/nextcloud/html"),
-    (m) => m.containerPath === "/var/www/html",
-  ]);
-
-
 
 /**
  * Build the oidc_login config block for Nextcloud's config.php.
@@ -86,7 +77,7 @@ export function writeOidcConfig(configPath: string, params: SpokeContext): void 
 
 export async function afterInstall(ctx: HookContext) {
   const { baseUrl, mounts } = await requireAppInfo(ctx, "nextcloud", "Nextcloud");
-  const nextcloudMount = configMount(mounts);
+  const nextcloudMount = configMount(mounts, "/var/www/html", "/nextcloud/html");
   if (!nextcloudMount) {
     ctx.fail("HexOS couldn't find Nextcloud's html mount. Is Nextcloud installed?", [
       { label: "Mounts inspected", value: mounts.length === 0 ? "(none — is the app installed?)" : mounts.map((m) => m.hostPath).join(", ") },

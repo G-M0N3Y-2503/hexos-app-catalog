@@ -228,22 +228,17 @@ export function logSsoSummary(
 }
 
 /**
- * Shared mount resolver — tries multiple predicates to find the right mount.
- *
- * Each spoke defines its own predicates; this function tries them in order.
- * If no predicates are supplied, defaults to matching containerPath "/config".
+ * Shared mount resolver — match a mount by its fixed container path, falling
+ * back to a host-path suffix for chart-style storage (no container path).
  */
 export function configMount(
   mounts: ContextMount[],
-  predicates: Array<(m: ContextMount) => boolean> = [
-    (m) => m.containerPath === "/config",
-  ],
+  containerPath: string,
+  hostSuffix: string = containerPath,
 ): ContextMount | undefined {
-  for (const pred of predicates) {
-    const found = mounts.find(pred);
-    if (found) return found;
-  }
-  return undefined;
+  return mounts.find(
+    (m) => m.containerPath === containerPath || m.hostPath.endsWith(hostSuffix),
+  );
 }
 
 /**

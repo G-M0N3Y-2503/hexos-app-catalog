@@ -1,11 +1,11 @@
 // Sibling files are type imports only: each script compiles standalone.
 import { readFileSync } from "node:fs";
 
-import type { ContextMount, HookContext } from "../_lib/hook_context";
+import type { HookContext } from "../_lib/hook_context";
 import type { SpokeContext } from "../authentik/types";
 import {
   callAppApi,
-  configMount as _configMount,
+  configMount,
   requireAppInfo,
   defineSsoSpoke,
 } from "../authentik/client";
@@ -47,13 +47,6 @@ export function buildOidcConfig(params: SpokeContext) {
   };
 }
 
-/** Resolve Jellyfin's config mount — prefer /config, fall back to hostPath suffix. */
-const configMount = (mounts: ContextMount[]): ContextMount | undefined =>
-  _configMount(mounts, [
-    (m) => m.containerPath === "/config",
-    (m) => m.hostPath.endsWith("/jellyfin/config"),
-  ]);
-
 /** Read Jellyfin's admin API key from config.xml. */
 function getAdminApiKeyFromConfig(configDir: string, ctx: HookContext): string {
   try {
@@ -68,7 +61,7 @@ function getAdminApiKeyFromConfig(configDir: string, ctx: HookContext): string {
 
 export async function afterInstall(ctx: HookContext) {
   const { baseUrl, mounts } = await requireAppInfo(ctx, "jellyfin", "Jellyfin");
-  const configDir = configMount(mounts)?.localPath;
+  const configDir = configMount(mounts, "/config", "/jellyfin/config")?.localPath;
   if (!configDir) {
     ctx.fail("HexOS couldn't find Jellyfin's config mount. Is Jellyfin installed?", [
       { label: "Mounts inspected", value: mounts.length === 0 ? "(none — is the app installed?)" : mounts.map((m) => m.hostPath).join(", ") },
