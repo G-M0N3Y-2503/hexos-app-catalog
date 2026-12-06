@@ -13,7 +13,7 @@ import {
  * Configures Nextcloud to authenticate via Authentik OIDC (enable-sso).
  *
  * Flow:
- * 1. Read the SSO manifest via platform-discovered mounts to discover authentik's API URL and bootstrap token.
+ * 1. Discover the installed authentik URL and reach its API through the platform-brokered partner credential.
  * 2. Create an on-demand OAuth2 provider and application in authentik.
  * 3. Write Nextcloud's OIDC configuration into config/config.php.
  * 4. Enable the oidc_login app via OCC.

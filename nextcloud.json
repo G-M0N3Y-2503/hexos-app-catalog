@@ -13,6 +13,9 @@
       "2CORE",
       "2GB"
     ],
+    "contained": {
+      "partner": "authentik"
+    },
     "permissions": [
       "READ_WRITE_LOCATIONS"
     ],

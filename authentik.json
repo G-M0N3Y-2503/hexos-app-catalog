@@ -2,7 +2,7 @@
   "version": 6,
   "script": {
     "version": "2.4.0",
-    "changeLog": "Hub installs the LDAP blueprint and a connection manifest. OAuth2 clients are created on-demand by spoke hooks when each consumer app connects."
+    "changeLog": "Hub installs the LDAP blueprint; OAuth2 clients are created on-demand by spoke hooks when each consumer app connects."
   },
   "requirements": {
     "locations": [
@@ -43,7 +43,7 @@
     },
     "additional_envs": {
       "AUTHENTIK_SECRET_KEY": "$RANDOM_STRING(64)",
-      "AUTHENTIK_BOOTSTRAP_TOKEN": "$RANDOM_STRING(64)"
+      "AUTHENTIK_BOOTSTRAP_TOKEN": "$PARTNER_TOKEN()"
     }
   },
   "hooks": [
@@ -54,7 +54,7 @@
         "onAfterInstall",
         "userAction"
       ],
-      "summary": "Installs the LDAP blueprint and the connection manifest that let spoke apps federate sign-in. A second run changes nothing once the hub is set up.",
+      "summary": "Installs the LDAP blueprint that lets spoke apps federate sign-in. A second run changes nothing once the hub is set up.",
       "rerun": "converge",
       "script": "authentik/authentik_hook.ts",
       "entrypoint": "afterInstall",

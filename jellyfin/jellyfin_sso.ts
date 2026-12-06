@@ -14,8 +14,8 @@ import {
  * Configures this Jellyfin server to sign in via Authentik (enable-sso).
  *
  * Flow:
- * 1. Read the SSO manifest via platform-discovered mounts (primary) or
- *    shared path fallback to discover authentik's API URL and bootstrap token.
+ * 1. Discover the installed authentik URL and reach its API through the
+ *    platform-brokered partner credential.
  * 2. Call authentik's API to create an on-demand OAuth2 provider and application.
  *    Authentik generates unique client_id/client_secret.
  * 3. Create a dedicated Jellyfin user from the OIDC claims (if not already exists).

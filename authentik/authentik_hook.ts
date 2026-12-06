@@ -1,13 +1,10 @@
 // Sibling files are inlined into each bundle by the bundler.
-import { mkdirSync, writeFileSync, chmodSync } from "node:fs";
+import { writeFileSync } from "node:fs";
 
 import type { ContextMount, HookContext } from "../_lib/hook_context";
-import { authHeaders } from "./client";
-import type { SsoManifest } from "./types";
 import { BLUEPRINT_YAML } from "./blueprint";
 
 const BLUEPRINT_FILENAME = "hexos-sso-blueprint.yaml";
-const MANIFEST_FILENAME = "hexos-sso-manifest.json";
 
 /** A mount is matched by its fixed container path, falling back to a host path suffix. */
 function findMount(mounts: ContextMount[], containerPath: string, hostSuffix: string = containerPath): ContextMount | undefined {
@@ -16,18 +13,22 @@ function findMount(mounts: ContextMount[], containerPath: string, hostSuffix: st
 
 /**
  * authentik's LDAP outpost listens on the web host's fixed port 389 (non-TLS).
- * Derived once so the manifest and the install report can't drift apart.
+ * Derived once so the install report can't drift from the value the hub
+ * verified against.
  */
 function ldapEndpoint(base: string): string {
   const host = base.replace(/^https?:\/\//, "").split(":")[0];
   return `ldap://${host}:389`;
 }
 
+function authHeaders(token: string): Record<string, string> {
+  return { Authorization: `Bearer ${token}` };
+}
+
 export async function afterInstall(ctx: HookContext) {
   await ctx.registerCheckpoints([
     { id: "waitForApp", message: "Waiting for Authentik to start" },
     { id: "writeBlueprint", message: "Writing the SSO blueprint" },
-    { id: "writeManifest", message: "Writing the SSO manifest for consumer apps" },
     { id: "verifyApi", message: "Verifying the blueprint via the API" },
     { id: "reportDetails", message: "Reporting connection details" },
   ]);
@@ -70,16 +71,8 @@ export async function afterInstall(ctx: HookContext) {
   ctx.log(`Blueprint written to ${blueprintPath}`);
   await ctx.emitCheckpoint("writeBlueprint");
 
-  // 3. Write the SSO manifest. Consumer install hooks read this file to learn
-  // the issuer and the bootstrap token; spokes re-derive the OIDC endpoints
-  // from the issuer themselves. Client creation happens on-demand via
-  // authentik API calls from spoke hooks at connection time.
-  const data = findMount(ctx.mounts, "/data");
-  if (!data) {
-    ctx.fail("Couldn't find the data directory", [
-      { label: "Available mounts", value: ctx.mounts.map((m) => `${m.hostPath} → ${m.containerPath ?? "?"}`).join(", ") || "(none)" },
-    ]);
-  }
+  // 3. Read the bootstrap token back from the app values — this install's own
+  // API verification calls below authenticate with it.
 
   // ctx.baseUrl is the TrueNAS-assigned URL (includes port), used identically across all hooks in the catalog.
   // Kept as the server root (trailing-slash trimmed) for the LDAP endpoint
@@ -88,10 +81,10 @@ export async function afterInstall(ctx: HookContext) {
   const base = ctx.baseUrl.replace(/\/+$/, "");
   // The bootstrap bearer token is authentik's own AUTHENTIK_BOOTSTRAP_TOKEN,
   // read from the app's generated app values. That is the single source of
-  // truth: HexOS generated a strong 64-character secret at install time
-  // ($RANDOM_STRING(64)), and authentik's first-start bootstrap blueprint
-  // seeds a real, non-expiring API token whose key is that exact value —
-  // no install question can ever drift from it.
+  // truth: the platform issued this install's per-install credential at
+  // install time ($PARTNER_TOKEN()), and authentik's first-start bootstrap
+  // blueprint seeds a real, non-expiring API token whose key is that exact
+  // value — no install question can ever drift from it.
   if (typeof ctx.getAppValues !== "function") {
     ctx.fail("This HexOS build cannot read app values, so the SSO bootstrap token is unavailable. Update HexOS and re-run the SSO install.", [
       { label: "Reason", value: "app values are unavailable on this server" },
@@ -111,41 +104,6 @@ export async function afterInstall(ctx: HookContext) {
       { label: "Field", value: "AUTHENTIK_BOOTSTRAP_TOKEN" },
     ]);
   }
-  // The manifest carries the one value spokes cannot derive themselves: the
-  // bootstrap token. Spokes resolve the issuer from the installed authentik
-  // URL (ctx.getInstalledAppUrl) and re-derive the OIDC endpoints from it via
-  // the shared discoverOidc() helper.
-  const manifest: SsoManifest = {
-    version: 1,
-    generatedBy: "hexos-authentik",
-    token,
-  };
-  const manifestJson = JSON.stringify(manifest, null, 2) + "\n";
-
-  // The manifest carries the bootstrap bearer token — restrict it to the owner
-  // (0600) wherever the filesystem allows it. Best effort: some TrueNAS shares
-  // don't honour chmod, in which case the write still succeeds.
-  const writeManifestFile = (path: string) => {
-    writeFileSync(path, manifestJson, { encoding: "utf-8", mode: 0o600 });
-    try {
-      chmodSync(path, 0o600);
-    } catch {
-      /* best effort — non-blocking */
-    }
-  };
-
-  const manifestPath = data.localPath + "/" + MANIFEST_FILENAME;
-  try {
-    mkdirSync(data.localPath, { recursive: true });
-    writeManifestFile(manifestPath);
-  } catch (error) {
-    ctx.fail("Couldn't write the SSO manifest", [
-      { label: "Path", value: manifestPath },
-      { label: "Error", value: String(error) },
-    ]);
-  }
-  ctx.log(`SSO manifest written to ${manifestPath}`);
-  await ctx.emitCheckpoint("writeManifest");
 
   // 4. Verify the blueprint was reconciled by polling for the LDAP outpost. Instead of
   // a blind sleep, we wait until the outpost appears in the API (up to a timeout).
@@ -232,7 +190,6 @@ export async function afterInstall(ctx: HookContext) {
   ctx.log(`LDAP endpoint:      ${ldapEndpoint(base)}`);
   ctx.log(`Base DN:            dc=ldap,dc=goauthentik,dc=io`);
   ctx.log(`Service account DN: cn=ldapservice,ou=users,dc=ldap,dc=goauthentik,dc=io`);
-  ctx.log(`Spoke manifest:     ${manifestPath}`);
   ctx.log(`OAuth2 clients will be created on-demand when spokes connect`);
   await ctx.emitCheckpoint("reportDetails");
 }

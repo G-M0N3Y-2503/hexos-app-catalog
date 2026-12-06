@@ -25,6 +25,9 @@
       "2CORE",
       "256MB"
     ],
+    "contained": {
+      "partner": "authentik"
+    },
     "permissions": [
       "READ_WRITE_LOCATIONS"
     ],

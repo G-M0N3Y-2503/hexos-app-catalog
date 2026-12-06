@@ -3,12 +3,6 @@
 
 import type { ContextMount } from "../_lib/hook_context";
 
-export interface SsoManifest {
-  version: number;
-  generatedBy: string;
-  token: string;
-}
-
 /**
  * Canonical OIDC endpoints for an authentik issuer.
  *
