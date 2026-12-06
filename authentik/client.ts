@@ -1,9 +1,12 @@
 // Shared HTTP client for authentik API operations.
 // Eliminates duplicate request/error-handling across spoke hooks.
 //
-// Every call is brokered through ctx.partnerRequest("authentik", url): the
+// Every call here is brokered through ctx.partnerRequest("authentik", url): the
 // platform attaches authentik's per-install credential, so no token appears
-// anywhere in app code.
+// anywhere in this file. The one exception is authentik_hook.ts — the installer
+// runs before the platform has seeded a partner credential for authentik
+// itself, so it reads the bootstrap `$PARTNER_TOKEN()` value out of
+// getAppValues() and sets the header itself (see that file).
 //
 // Each hook script compiles standalone, so the client is inlined into each
 // bundle (the code stays small). Type imports are handled via types.ts.
@@ -17,10 +20,10 @@ import type { ContextMount } from "../_lib/hook_context";
  * caller passes its HookContext and the platform attaches the `$PARTNER_TOKEN()`
  * value it issued to this install — the script never handles the token itself.
  *
- * `apiBase` is the full admin API base (issuer + `/api/v3`) — the same base the
- * hub uses, so spokes and hub can't drift. A 404 resolves to `undefined` (the
- * resource simply doesn't exist yet); any other non-2xx throws with the body so
- * the failure is diagnosable.
+ * `apiBase` is the full admin API base (authentik's origin + `/api/v3`) — the
+ * same base the hub uses, so spokes and hub can't drift. A 404 resolves to
+ * `undefined` (the resource simply doesn't exist yet); any other non-2xx throws
+ * with the body so the failure is diagnosable.
  */
 export async function authentikRequest<T>(
   ctx: { partnerRequest: (partnerId: string, url: string, init?: RequestInit) => Promise<Response> },
