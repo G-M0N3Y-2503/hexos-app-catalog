@@ -35,7 +35,7 @@ export function buildOidcConfig(params: SpokeContext) {
     redirectUri: params.redirectUri,
     callbackUri: params.redirectUri,
     logoutUri: `${params.appUrl}/Users/Login/Logout?returnTo=/`,
-    metadataAddress: params.discoveryUrl,
+    metadataAddress: params.oidc.discoveryUrl,
     getClaimsFromUserInfoEndpoint: true,
     fullNameClaimType: "http://schemas.xmlsoap.org/ws/2005/05/authentication/ClaimTypes/Name",
     claimsMappingClaimType: "http://schemas.xmlsoap.org/ws/2005/05/authentication/ClaimTypes/EmailAddress",

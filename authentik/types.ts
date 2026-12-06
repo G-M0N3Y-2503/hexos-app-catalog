@@ -4,17 +4,19 @@
 import type { ContextMount } from "../_lib/hook_context";
 
 /**
- * Canonical OIDC endpoints for an authentik issuer.
+ * The OIDC endpoints authentik reported for one spoke.
  *
- * Derived from the issuer base by `discoverOidc()` — spokes never hardcode
- * authentik's internal paths, which is what previously let them drift apart.
+ * Read back from authentik's own `setup_urls` action rather than rebuilt from
+ * an issuer base — spokes never hardcode authentik's internal paths, so a
+ * layout change upstream surfaces in the hub instead of as 404s in each app.
  */
 export interface AuthentikOidcEndpoints {
   authorizationEndpoint: string;
   tokenEndpoint: string;
   userinfoEndpoint: string;
-  jwksEndpoint: string;
   endSessionEndpoint: string;
+  /** The discovery document for this provider — one URL most OIDC clients consume as-is. */
+  discoveryUrl: string;
 }
 
 export interface AuthentikProvider {
@@ -58,17 +60,21 @@ export interface SpokeSsoResult {
   application: AuthentikApplication;
 }
 
-/** Context passed to configure/verify callbacks — the created spoke + the issuer to wire it into. */
+/** Context passed to configure/verify callbacks — the created spoke + where to wire it into. */
 export interface SpokeContext {
   provider: AuthentikProvider;
-  application: AuthentikApplication;
-  /** Public base URL of authentik (the OIDC issuer), e.g. https://sso.example.com. */
+  /**
+   * authentik's origin (scheme://host[:port], no trailing slash).
+   * Only for assets that are not part of the OIDC surface, e.g. its favicon.
+   */
+  baseUrl: string;
+  /**
+   * The OIDC issuer for this spoke, exactly as authentik signs the `iss` claim.
+   * It is per-provider (`<baseUrl>/application/o/<appSlug>/`) and so is not a
+   * substitute for `baseUrl` in URLs outside the OIDC flow.
+   */
   issuer: string;
-  /** Authentik admin API base (issuer + /api/v3) — for provider/application management. */
-  apiBase: string;
-  /** Per-issuer OIDC discovery document — a single URL most OIDC clients can consume as-is. */
-  discoveryUrl: string;
-  /** Canonical authentik OIDC endpoints, derived from the issuer. */
+  /** The endpoints authentik reported for `provider` — see `AuthentikOidcEndpoints`. */
   oidc: AuthentikOidcEndpoints;
   /** The target app's URL — resolved by the spoke helper. */
   appUrl: string;

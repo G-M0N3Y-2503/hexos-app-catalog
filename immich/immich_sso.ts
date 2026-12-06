@@ -53,16 +53,17 @@ async function getAdminApiKey(ctx: HookContext): Promise<string> {
  * Build the OIDC provider config for Immich. Exported for unit testing in _lib/.
  */
 export function buildOidcConfig(params: SpokeContext): Record<string, unknown> {
-  const logoUrl = `${params.issuer}/static/favicon-96x96.png`;
+  // The favicon lives on authentik's origin, not behind the per-spoke issuer path.
+  const logoUrl = `${params.baseUrl}/static/favicon-96x96.png`;
 
   return {
     label: "HexOS",
+    // The issuer Immich verifies the `iss` claim against — authentik's own value.
     issuer: params.issuer,
     client_id: params.provider.client_id,
     client_secret: params.provider.client_secret,
 
-    // Canonical OIDC endpoints from the shared SpokeContext (single source of
-    // truth — see authentik/client.ts discoverOidc()).
+    // Endpoints as authentik reported them for this spoke — see authentik/client.ts.
     authorization_endpoint: params.oidc.authorizationEndpoint,
     token_endpoint: params.oidc.tokenEndpoint,
     userinfo_endpoint: params.oidc.userinfoEndpoint,

@@ -37,7 +37,12 @@ function parsePhpBlock(block: string): {
   return { entries, unparsed };
 }
 
-/** A representative SpokeContext for testing. */
+/**
+ * A representative SpokeContext for testing — the shape `runSsoFlow()` builds
+ * from authentik's `setup_urls`: the origin on `baseUrl`, a per-provider
+ * `issuer`, and the app-scoped paths behind it.
+ */
+const AUTHENTIK = "https://sso.example.com";
 const spoke: SpokeContext = {
   provider: {
     pk: 1,
@@ -45,23 +50,40 @@ const spoke: SpokeContext = {
     client_id: "abc-123-client-id",
     client_secret: "abc-123-client-secret",
   },
-  application: {
-    name: "jellyfin-app",
-    slug: "jellyfin-app",
-  },
-  issuer: "https://sso.example.com",
-  apiBase: "https://sso.example.com/api/v3",
-  discoveryUrl: "https://sso.example.com/application/o/.well-known/openid-configuration",
+  baseUrl: AUTHENTIK,
+  issuer: `${AUTHENTIK}/application/o/jellyfin-app/`,
   oidc: {
-    authorizationEndpoint: "https://sso.example.com/application/o/authorize/",
-    tokenEndpoint: "https://sso.example.com/application/o/token/",
-    userinfoEndpoint: "https://sso.example.com/application/o/userinfo/",
-    jwksEndpoint: "https://sso.example.com/application/o/jwks/",
-    endSessionEndpoint: "https://sso.example.com/application/o/end-session/",
+    authorizationEndpoint: `${AUTHENTIK}/application/o/authorize/`,
+    tokenEndpoint: `${AUTHENTIK}/application/o/token/`,
+    userinfoEndpoint: `${AUTHENTIK}/application/o/userinfo/`,
+    endSessionEndpoint: `${AUTHENTIK}/application/o/jellyfin-app/end-session/`,
+    discoveryUrl: `${AUTHENTIK}/application/o/jellyfin-app/.well-known/openid-configuration`,
   },
   appUrl: "http://jellyfin.example.com:8096",
   redirectUri: "http://jellyfin.example.com:8096/oauth/oidc",
 };
+
+/**
+ * Derive a sibling spoke's context for a different app: authentik's shared
+ * origin and app-agnostic endpoints, with the slug-scoped issuer/end-session
+ * paths re-pointed and the per-app fields set explicitly.
+ */
+function forApp(
+  slug: string,
+  overrides: Pick<SpokeContext, "provider" | "appUrl" | "redirectUri">,
+): SpokeContext {
+  const appPath = `${AUTHENTIK}/application/o/${slug}`;
+  return {
+    ...overrides,
+    baseUrl: AUTHENTIK,
+    issuer: `${appPath}/`,
+    oidc: {
+      ...spoke.oidc,
+      endSessionEndpoint: `${appPath}/end-session/`,
+      discoveryUrl: `${appPath}/.well-known/openid-configuration`,
+    },
+  };
+}
 
 test("jellyfin buildOidcConfig produces correct shape", () => {
   const config = buildJellyfinConfig(spoke);
@@ -78,7 +100,7 @@ test("jellyfin buildOidcConfig produces correct shape", () => {
   expect(config.authorizationEndpoint).toBe("https://sso.example.com/application/o/authorize/");
   expect(config.tokenEndpoint).toBe("https://sso.example.com/application/o/token/");
   expect(config.userInfoEndpoint).toBe("https://sso.example.com/application/o/userinfo/");
-  expect(config.metadataAddress).toBe("https://sso.example.com/application/o/.well-known/openid-configuration");
+  expect(config.metadataAddress).toBe(`${AUTHENTIK}/application/o/jellyfin-app/.well-known/openid-configuration`);
 
   // Redirect URI from spoke (not manually constructed)
   expect(config.redirectUri).toBe("http://jellyfin.example.com:8096/oauth/oidc");
@@ -94,19 +116,17 @@ test("jellyfin buildOidcConfig produces correct shape", () => {
 });
 
 test("immich buildOidcConfig produces correct shape", () => {
-  const immichSpoke: SpokeContext = {
-    ...spoke,
+  const immichSpoke = forApp("immich-app", {
     provider: { ...spoke.provider, pk: 2, name: "truenas-immich" },
-    application: { name: "immich-app", slug: "immich-app" },
     appUrl: "http://immich.example.com:2283",
     redirectUri: "http://immich.example.com:2283/web/auth/openid-form",
-  };
+  });
 
   const config = buildImmichConfig(immichSpoke);
 
   // Identity
   expect(config.label).toBe("HexOS");
-  expect(config.issuer).toBe("https://sso.example.com");
+  expect(config.issuer).toBe(`${AUTHENTIK}/application/o/immich-app/`);
 
   // Client credentials
   expect(config.client_id).toBe("abc-123-client-id");
@@ -116,25 +136,23 @@ test("immich buildOidcConfig produces correct shape", () => {
   expect(config.authorization_endpoint).toBe("https://sso.example.com/application/o/authorize/");
   expect(config.token_endpoint).toBe("https://sso.example.com/application/o/token/");
   expect(config.userinfo_endpoint).toBe("https://sso.example.com/application/o/userinfo/");
-  expect(config.end_session_endpoint).toBe("https://sso.example.com/application/o/end-session/");
+  expect(config.end_session_endpoint).toBe("https://sso.example.com/application/o/immich-app/end-session/");
 
   // Auth settings
   expect(config.scope).toBe("openid email profile");
   expect(config.use_pkce).toBe(true);
   expect(config.create_user).toBe(true);
 
-  // Logo points to authentik's static assets
+  // Logo comes from authentik's origin, not the per-provider issuer path
   expect(config.logo_url).toBe("https://sso.example.com/static/favicon-96x96.png");
 });
 
 test("nextcloud buildOidcConfigBlock produces correct PHP", () => {
-  const ncSpoke: SpokeContext = {
-    ...spoke,
+  const ncSpoke = forApp("nextcloud-app", {
     provider: { ...spoke.provider, pk: 3, name: "truenas-nextcloud" },
-    application: { name: "nextcloud-app", slug: "nextcloud-app" },
     appUrl: "http://cloud.example.com",
-    redirectUri: "http://{{ nextcloudHost }}/login",
-  };
+    redirectUri: "http://cloud.example.com/login",
+  });
 
   const block = buildNextcloudConfig(ncSpoke);
 
@@ -156,7 +174,7 @@ test("nextcloud buildOidcConfigBlock produces correct PHP", () => {
   // Logout redirect embeds the URL-encoded redirect URI
   expect(entries.get("oidc_login_logout_redirect")).toBe(
     `https://sso.example.com/application/o/authorize/?client_id=abc-123-client-id` +
-    `&redirect_uri=${encodeURIComponent("http://{{ nextcloudHost }}/login")}` +
+    `&redirect_uri=${encodeURIComponent("http://cloud.example.com/login")}` +
     `&response_type=code&prompt=logout`,
   );
 });

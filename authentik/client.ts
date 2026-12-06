@@ -148,23 +148,59 @@ export async function createSsoApp(ctx: AuthentikCtx, apiBase: string, config: S
 }
 
 /**
- * Derive the canonical authentik OIDC endpoints + discovery URL from an issuer.
- *
- * All spokes call this so no app hook ever hardcodes authentik's internal paths.
- * The discovery URL is what most OIDC clients can consume directly.
- * The endpoint paths are version-pinned to authentik's current layout; the hub's
- * OpenAPI drift check (authentik_hook.ts) warns if they change.
+ * The part of authentik's `setup_urls` response the hub consumes. authentik
+ * returns more (`jwks`, `dcr_registration`, ...); the nullable ones below stay
+ * `null` until an application is linked to the provider.
  */
-export function discoverOidc(issuer: string): { discoveryUrl: string; oidc: AuthentikOidcEndpoints } {
-  const base = issuer.replace(/\/+$/, "");
+interface AuthentikSetupUrls {
+  issuer: string | null;
+  authorize: string;
+  token: string;
+  user_info: string;
+  provider_info: string | null;
+  logout: string | null;
+}
+
+/**
+ * Read the OIDC endpoints authentik serves for a linked provider, so no app
+ * hook has to know authentik's URL layout.
+ *
+ * Asking beats rebuilding them: the `issuer` here is the very value authentik
+ * signs the `iss` claim with, and every slug-scoped path comes from its own
+ * router rather than from a copy in this repo.
+ *
+ * A null `issuer`/`provider_info`/`logout` means the provider has no linked
+ * application — it then serves no OIDC URLs at all, so fail loudly instead of
+ * handing nulls to the apps, which would all fail to sign in.
+ */
+async function readSpokeEndpoints(
+  ctx: AuthentikCtx,
+  apiBase: string,
+  providerPk: number,
+): Promise<{ issuer: string; oidc: AuthentikOidcEndpoints }> {
+  const setup = await authentikRequest<AuthentikSetupUrls>(
+    ctx,
+    apiBase,
+    "GET",
+    `/providers/oauth2/${providerPk}/setup_urls/`,
+  );
+  if (!setup) {
+    throw new Error(`authentik provider ${providerPk} has no setup URLs — was it just created?`);
+  }
+  if (!setup.issuer || !setup.provider_info || !setup.logout) {
+    throw new Error(
+      `authentik provider ${providerPk} is not linked to an application, so it serves no OIDC endpoints. ` +
+      "Re-running the hook restores the link.",
+    );
+  }
   return {
-    discoveryUrl: `${base}/.well-known/openid-configuration/`,
+    issuer: setup.issuer,
     oidc: {
-      authorizationEndpoint: `${base}/application/o/authorize/`,
-      tokenEndpoint: `${base}/application/o/token/`,
-      userinfoEndpoint: `${base}/application/o/user/`,
-      jwksEndpoint: `${base}/application/o/certs/`,
-      endSessionEndpoint: `${base}/application/o/logout/`,
+      authorizationEndpoint: setup.authorize,
+      tokenEndpoint: setup.token,
+      userinfoEndpoint: setup.user_info,
+      endSessionEndpoint: setup.logout,
+      discoveryUrl: setup.provider_info,
     },
   };
 }
@@ -183,7 +219,7 @@ export function logSsoSummary(
   ctx.log("=== SSO Configuration Complete ===");
   ctx.log(`Spoke:         ${spoke.provider.name}`);
   ctx.log(`Issuer:        ${spoke.issuer}`);
-  ctx.log(`Discovery:     ${spoke.discoveryUrl}`);
+  ctx.log(`Discovery:     ${spoke.oidc.discoveryUrl}`);
   ctx.log(`${ctx.appTitle}:    ${spoke.appUrl}`);
   ctx.log(`Client ID:     ${spoke.provider.client_id}`);
 }
@@ -335,26 +371,29 @@ export async function runSsoFlow(
   }
   ctx.registerCheckpoints(checkMessages.map(({ id: cId, message: cMsg }) => ({ id: cId, message: cMsg })));
 
-  // 1. Resolve authentik's installed URL — the issuer — and derive the
-  //    admin API base and canonical OIDC endpoints from it.
+  // 1. Resolve authentik's installed URL — its origin — and derive the
+  //    admin API base from it. The issuer comes later, from authentik itself.
   const authentikUrl = await ctx.getInstalledAppUrl("authentik");
   if (!authentikUrl) {
     ctx.fail("No URL found for authentik. Is authentik installed?", [
       { label: "Installed apps", value: "(unable to enumerate)" },
     ]);
   }
-  const issuer = authentikUrl.replace(/\/+$/, "");
-  const apiBase = `${issuer}/api/v3`;
-  ctx.log(`authentik issuer resolved: ${issuer}`);
-  const { discoveryUrl, oidc } = discoverOidc(issuer);
+  const baseUrl = authentikUrl.replace(/\/+$/, "");
+  const apiBase = `${baseUrl}/api/v3`;
+  ctx.log(`authentik origin resolved: ${baseUrl}`);
 
   // 2. Create (or reuse) the spoke in authentik.
   const { provider, application } = await createSsoApp(ctx, apiBase, config);
   ctx.log(`SSO spoke ready: provider="${provider.name}", application="${application.slug}"`);
   await ctx.emitCheckpoint("createSpoke");
 
-  // 3. App-specific configure callback (with isConfigured gate).
-  const spoke: SpokeContext = { provider, application, issuer, apiBase, discoveryUrl, oidc, appUrl, redirectUri: config.redirectUri };
+  // 3. Ask authentik which endpoints this provider now serves — only correct
+  //    once the application link exists, which is why this follows step 2.
+  const { issuer, oidc } = await readSpokeEndpoints(ctx, apiBase, provider.pk);
+
+  // 4. App-specific configure callback (with isConfigured gate).
+  const spoke: SpokeContext = { provider, baseUrl, issuer, oidc, appUrl, redirectUri: config.redirectUri };
   const alreadyConfigured =
     typeof options.isConfigured === "function"
       ? await options.isConfigured(spoke)
@@ -371,7 +410,7 @@ export async function runSsoFlow(
     await ctx.emitCheckpoint(config.configureCheckpoint);
   }
 
-  // 4. App-specific verify callback (only when custom strategy).
+  // 5. App-specific verify callback (only when custom strategy).
   if (hasCustomVerify(options.verify)) {
     await options.verify.custom(spoke, { log: ctx.log });
     await ctx.emitCheckpoint(config.verifyCheckpoint);
