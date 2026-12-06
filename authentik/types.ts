@@ -18,38 +18,38 @@ export interface AuthentikOidcEndpoints {
 }
 
 export interface AuthentikProvider {
+  /** Numeric primary key — the ID the application endpoint links the provider with. */
+  pk: number;
   name: string;
-  slug: string;
   client_id: string;
   client_secret: string;
-  authorization_flow?: string;
-  token_flow?: string;
 }
 
 export interface AuthentikApplication {
   name: string;
   slug: string;
-  provider?: { slug: string; name: string };
+  /** PK of the linked provider, or `null` while the application has none. */
+  provider?: number | null;
 }
 
-export interface AuthentikOutpost {
-  name: string;
-  slug: string;
-  type: string;
-  port: number;
-}
-
-export interface SpokeRegistration {
-  providerSlug: string;
-  providerName: string;
-  applicationSlug: string;
-  applicationName: string;
-}
-
-/** Configuration for creating an on-demand SSO spoke in authentik. */
+/**
+ * Configuration for creating an on-demand SSO spoke in authentik.
+ *
+ * The provider/application pair is the unit authentik cares about: a provider
+ * serves no OIDC endpoints until an application links to it.
+ */
 export interface SpokeSsoConfig {
-  providerSlug: string;
+  /** authentik provider name — unique across all providers, so it doubles as the lookup key. */
+  providerName: string;
+  /** Human-facing name used in logs and checkpoint messages (e.g. "Jellyfin"). */
   providerDisplay: string;
+  /** Application slug (`<appId>-app`); also the OIDC path prefix authentik serves this spoke under. */
+  appSlug: string;
+  /**
+   * Redirect URI the app will send. Registered on the provider with
+   * `matching_mode: "strict"`, so it must match the app exactly.
+   */
+  redirectUri: string;
 }
 
 /** Result of creating (or reusing) an SSO spoke in authentik. */
@@ -79,10 +79,8 @@ export interface SpokeContext {
   redirectUri: string;
 }
 
-/** Configuration for `runSsoFlow()` lifecycle runner. */
-export interface RunSsoFlowConfig {
-  providerSlug: string;
-  providerDisplay: string;
+/** Configuration for the `runSsoFlow()` lifecycle runner. */
+export interface RunSsoFlowConfig extends SpokeSsoConfig {
   configureCheckpoint: string;
   verifyCheckpoint: string;
 }

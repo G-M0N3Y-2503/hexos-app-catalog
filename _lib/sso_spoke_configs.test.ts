@@ -40,8 +40,8 @@ function parsePhpBlock(block: string): {
 /** A representative SpokeContext for testing. */
 const spoke: SpokeContext = {
   provider: {
+    pk: 1,
     name: "truenas-jellyfin",
-    slug: "jellyfin",
     client_id: "abc-123-client-id",
     client_secret: "abc-123-client-secret",
   },
@@ -96,7 +96,7 @@ test("jellyfin buildOidcConfig produces correct shape", () => {
 test("immich buildOidcConfig produces correct shape", () => {
   const immichSpoke: SpokeContext = {
     ...spoke,
-    provider: { ...spoke.provider, slug: "immich", name: "truenas-immich" },
+    provider: { ...spoke.provider, pk: 2, name: "truenas-immich" },
     application: { name: "immich-app", slug: "immich-app" },
     appUrl: "http://immich.example.com:2283",
     redirectUri: "http://immich.example.com:2283/web/auth/openid-form",
@@ -130,7 +130,7 @@ test("immich buildOidcConfig produces correct shape", () => {
 test("nextcloud buildOidcConfigBlock produces correct PHP", () => {
   const ncSpoke: SpokeContext = {
     ...spoke,
-    provider: { ...spoke.provider, slug: "nextcloud", name: "truenas-nextcloud" },
+    provider: { ...spoke.provider, pk: 3, name: "truenas-nextcloud" },
     application: { name: "nextcloud-app", slug: "nextcloud-app" },
     appUrl: "http://cloud.example.com",
     redirectUri: "http://{{ nextcloudHost }}/login",
