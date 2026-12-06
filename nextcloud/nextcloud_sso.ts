@@ -48,23 +48,16 @@ export function buildOidcConfigBlock(params: SpokeContext): string {
  * Write OIDC config into Nextcloud's config.php.
  *
  * Strategy: find the $CONFIG line in config.php and inject the oidc_login block
- * right after it. Returns `true` if the config was written, `false` if already present.
+ * right after it. Idempotency belongs to the caller — `runSsoFlow` only reaches
+ * this when its `isConfigured` gate came back false — so this always writes.
  */
-export function writeOidcConfig(
-  configPath: string,
-  params: SpokeContext,
-): boolean {
+export function writeOidcConfig(configPath: string, params: SpokeContext): void {
   let content: string;
   try {
     content = readFileSync(configPath, "utf-8");
   } catch {
     throw new Error(`Nextcloud config.php not found at ${configPath}. ` +
       "Is the Nextcloud html mount correctly configured?");
-  }
-
-  // Idempotency: skip if the client_id is already configured.
-  if (content.includes(`'oidc_login_client_id' => '${params.provider.client_id}'`)) {
-    return false;
   }
 
   const oidcBlock = buildOidcConfigBlock(params);
@@ -83,7 +76,6 @@ export function writeOidcConfig(
     } catch {
       // Best effort — Nextcloud may need manual permission adjustment.
     }
-    return true;
   } else {
     throw new Error(
       "Nextcloud config.php doesn't contain the expected $CONFIG array. " +
@@ -111,16 +103,10 @@ export async function afterInstall(ctx: HookContext) {
     }
   };
 
-  // Nextcloud uses `writeOidcConfig` which has built-in idempotency (checks for
-  // client_id before writing). The runner's `isConfigured` gate prevents even
-  // reading config.php on re-runs.
-  const configure = async (spoke: SpokeContext): Promise<boolean> => {
-    const didWork = writeOidcConfig(configPath, spoke);
-    if (didWork) {
-      ctx.log("Nextcloud oidc_login config written");
-      ctx.log("Ensure the 'oidc_login' app is installed in Nextcloud Apps.");
-    }
-    return didWork;
+  const configure = async (spoke: SpokeContext): Promise<void> => {
+    writeOidcConfig(configPath, spoke);
+    ctx.log("Nextcloud oidc_login config written");
+    ctx.log("Ensure the 'oidc_login' app is installed in Nextcloud Apps.");
   };
 
   await defineSsoSpoke(ctx, {

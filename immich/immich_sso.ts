@@ -101,7 +101,7 @@ export async function afterInstall(ctx: HookContext) {
     return list.some((p) => p.label === "HexOS" && p.issuer === spoke.issuer);
   };
 
-  const configure = async (spoke: SpokeContext): Promise<boolean> => {
+  const configure = async (spoke: SpokeContext): Promise<void> => {
     const oidcConfig = buildOidcConfig(spoke);
     await callAppApi({
       baseUrl: spoke.appUrl,
@@ -112,7 +112,6 @@ export async function afterInstall(ctx: HookContext) {
       errorLabel: "Immich",
     });
     ctx.log("Immich OIDC provider registered via Admin API");
-    return true;
   };
 
   await defineSsoSpoke(ctx, {

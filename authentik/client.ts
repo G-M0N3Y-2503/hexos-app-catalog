@@ -358,7 +358,7 @@ export async function runSsoFlow(
     /** Check if the spoke is already configured. If true, skip configure entirely. */
     isConfigured?: (spoke: SpokeContext) => Promise<boolean>;
     /** App-specific configure callback. */
-    configure: (spoke: SpokeContext) => Promise<boolean>;
+    configure: (spoke: SpokeContext) => Promise<void>;
     /** Verification strategy — `skip` by default, `{ custom }` for in-depth checks. */
     verify?: VerifyStrategy;
   },
@@ -406,10 +406,7 @@ export async function runSsoFlow(
     ctx.log(`${config.providerDisplay}: already configured, skipping`);
     await ctx.emitCheckpoint(config.configureCheckpoint);
   } else {
-    const didWork = await options.configure(spoke);
-    if (!didWork) {
-      ctx.log(`${config.providerDisplay}: already configured, skipping`);
-    }
+    await options.configure(spoke);
     await ctx.emitCheckpoint(config.configureCheckpoint);
   }
 
@@ -450,10 +447,10 @@ export interface SsoSpokeOptions {
   isConfigured?: (spoke: SpokeContext) => Promise<boolean>;
   /**
    * The app-specific configure step. Receives the fully-resolved SpokeContext.
-   * Returns `true` if configuration work was performed, `false` if already configured (no-op).
-   * This callback runs only when `isConfigured` returns false (or is omitted).
+   * Runs only when `isConfigured` returns false (or is omitted), so it may assume
+   * the spoke is not configured yet — log whatever it did and return nothing.
    */
-  configure: (spoke: SpokeContext) => Promise<boolean>;
+  configure: (spoke: SpokeContext) => Promise<void>;
   /**
    * Verification strategy:
    * - `{ skip: true }` — no verification (default). The verify checkpoint is not emitted.

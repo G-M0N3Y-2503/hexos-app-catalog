@@ -89,7 +89,7 @@ export async function afterInstall(ctx: HookContext) {
     return existing.some((p) => p?.clientId === spoke.provider.client_id);
   };
 
-  const configure = async (spoke: SpokeContext): Promise<boolean> => {
+  const configure = async (spoke: SpokeContext): Promise<void> => {
     const oidcConfig = buildOidcConfig(spoke);
 
     await callAppApi({
@@ -101,7 +101,6 @@ export async function afterInstall(ctx: HookContext) {
       errorLabel: "Jellyfin",
     });
     ctx.log("Jellyfin OIDC settings saved");
-    return true;
   };
 
   const verify = {
