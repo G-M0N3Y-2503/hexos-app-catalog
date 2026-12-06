@@ -83,8 +83,9 @@ export async function afterInstall(ctx: HookContext) {
   // read from the app's generated app values. That is the single source of
   // truth: the platform issued this install's per-install credential at
   // install time ($PARTNER_TOKEN()), and authentik's first-start bootstrap
-  // blueprint seeds a real, non-expiring API token whose key is that exact
-  // value — no install question can ever drift from it.
+  // blueprint (upstream: blueprints/system/bootstrap.yaml) seeds a real,
+  // non-expiring API token whose key is that exact value — no install
+  // question can ever drift from it.
   if (typeof ctx.getAppValues !== "function") {
     ctx.fail("This HexOS build cannot read app values, so the SSO bootstrap token is unavailable. Update HexOS and re-run the SSO install.", [
       { label: "Reason", value: "app values are unavailable on this server" },
