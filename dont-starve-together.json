@@ -34,8 +34,8 @@
     ]
   },
   "script": {
-    "version": "2.1.0",
-    "changeLog": "Downloads the Steam Workshop mods each world lists in its modoverrides.lua as the server starts"
+    "version": "2.1.1",
+    "changeLog": "Runs superjump22/dontstarvetogether public-768736."
   },
   "requirements": {
     "locations": [
@@ -86,7 +86,7 @@
   "app_values": {
     "image": {
       "repository": "superjump22/dontstarvetogether",
-      "tag": "public-765779@sha256:e54bb06970bd30112a7445e6aab598e9842dca0f8afdda3719cc12deb66c4edb",
+      "tag": "public-768736@sha256:ee97d21987b262efcd1fe155ef115cbc476a6ca77e1f33f54546e0776b83d509",
       "pull_policy": "missing"
     },
     "restart_policy": "unless-stopped",
