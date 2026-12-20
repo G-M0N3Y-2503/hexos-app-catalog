@@ -13,6 +13,9 @@
       "2CORE",
       "2GB"
     ],
+    "contained": {
+      "partner": "authentik"
+    },
     "permissions": [
       "READ_WRITE_LOCATIONS"
     ],
@@ -375,6 +378,42 @@
       "entrypoint": "anywhere",
       "timeout": 900,
       "retries": 0
+    },
+    {
+      "id": "enable-sso",
+      "title": "Enable SSO with Authentik",
+      "description": "Creates an OAuth2 client in Authentik and configures Nextcloud to sign in via it.",
+      "events": [
+        "onAfterInstall",
+        "userAction"
+      ],
+      "kind": "connect",
+      "conditions": [
+        {
+          "role": "visibility",
+          "type": "appInstalled",
+          "app": "authentik"
+        },
+        {
+          "role": "availability",
+          "type": "appRunning",
+          "app": "authentik"
+        },
+        {
+          "role": "availability",
+          "type": "appRunning",
+          "app": "nextcloud"
+        }
+      ],
+      "rerun": "idempotent",
+      "script": "nextcloud/nextcloud_sso.ts",
+      "entrypoint": "afterInstall",
+      "timeout": 300,
+      "retries": 2,
+      "surfaces": [
+        "card"
+      ],
+      "optional": true
     }
   ]
 }
