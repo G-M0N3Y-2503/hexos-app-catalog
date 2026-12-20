@@ -229,3 +229,16 @@ test("nextcloud stripManagedOidcBlock removes only the managed block", () => {
   expect(strippedAgain).not.toContain("rotated");
   expect(strippedAgain).toContain("'dbtype' => 'sqlite',");
 });
+
+test("all builders use spoke.redirectUri (not hardcoded paths)", () => {
+  // Change the redirect URI and verify it flows through
+  const customRedirect = "https://custom.example.com/callback";
+  const base = spokeFor("jellyfin-app", { ...JELLYFIN_APP, redirectUri: customRedirect });
+
+  const jf = buildJellyfinConfig(base);
+  expect(jf.redirectUri).toBe(customRedirect);
+  expect(jf.callbackUri).toBe(customRedirect);
+
+  const nc = buildNextcloudConfig(spokeFor("nextcloud-app", { ...NEXTCLOUD_APP, redirectUri: customRedirect }));
+  expect(nc).toContain(`'oidc_login_logout_url' => '${customRedirect}'`);
+});
