@@ -1,0 +1,105 @@
+{
+  "version": 6,
+  "installation_questions": [
+    {
+      "question": "Enable LDAP directory access",
+      "description": "Runs authentik's LDAP outpost so TrueNAS SCALE and other apps can use authentik as their user directory. Mounts the Docker socket into the authentik server - only enable this if you plan to point TrueNAS (or another app) at authentik over LDAP. Leave off to use authentik for OAuth sign-in only.",
+      "type": "boolean",
+      "key": "enable_ldap",
+      "required": false,
+      "default": false
+    },
+    {
+      "question": "LDAP bind password",
+      "description": "The password TrueNAS (or any other directory client) uses to sign in to authentik's LDAP as the ldapservice account. A password is made for you; replace it with one of your own if you prefer.",
+      "type": "password",
+      "key": "ldap_bind_password",
+      "required": false,
+      "default": "$RANDOM_STRING(16)"
+    }
+  ],
+  "script": {
+    "version": "2.8.0",
+    "changeLog": "The LDAP blueprint is now registered through authentik's managed-blueprint API (stored inline in authentik's database) instead of being dropped into a host folder via AUTHENTIK_BLUEPRINTS_DIR. Overriding that directory hid authentik's bundled blueprints and broke OAuth sign-in, so the override is gone. The templates and certs volumes are now bound to visible host paths under the authentik location, following the convention other catalog apps use, so all authentik state is backed up and visible together. If LDAP is enabled, the post-install hook polls for the LDAP outpost and re-registers the blueprint if it's missing; enable_ldap is applied at install time. When LDAP is enabled there is a bind password question: a password is made for you at install, you can replace it with your own from the app's Setup steps, and a re-run keeps the existing password unless the question answer changed - TrueNAS directory clients must then be updated to the new password."
+  },
+  "requirements": {
+    "locations": [
+      "ApplicationsPerformance"
+    ],
+    "specifications": [
+      "4CORE",
+      "1GB"
+    ],
+    "permissions": [
+      "READ_WRITE_LOCATIONS"
+    ],
+    "ports": [
+      30140
+    ]
+  },
+  "ensure_directories_exists": [
+    {
+      "path": "$LOCATION(ApplicationsPerformance)/authentik/data",
+      "snapshot": {
+        "id": "data"
+      }
+    },
+    {
+      "path": "$LOCATION(ApplicationsPerformance)/authentik/templates",
+      "snapshot": {
+        "id": "templates"
+      }
+    },
+    {
+      "path": "$LOCATION(ApplicationsPerformance)/authentik/certs",
+      "snapshot": {
+        "id": "certs"
+      }
+    }
+  ],
+  "app_values": {
+    "network": {
+      "web_port": {
+        "bind_mode": "published",
+        "port_number": "$PORT(30140)"
+      }
+    },
+    "storage": {
+      "data": "$HOST_PATH($LOCATION(ApplicationsPerformance)/authentik/data)",
+      "templates": "$HOST_PATH($LOCATION(ApplicationsPerformance)/authentik/templates)",
+      "certs": "$HOST_PATH($LOCATION(ApplicationsPerformance)/authentik/certs)"
+    },
+    "authentik": {
+      "mount_docker_socket": "$QUESTION(enable_ldap)",
+      "additional_envs": [
+        {
+          "name": "AUTHENTIK_SECRET_KEY",
+          "value": "$RANDOM_STRING(64)"
+        },
+        {
+          "name": "AUTHENTIK_BOOTSTRAP_TOKEN",
+          "value": "$PARTNER_TOKEN()"
+        }
+      ]
+    }
+  },
+  "hooks": [
+    {
+      "id": "setup-authentik",
+      "title": "Setup Authentik SSO Hub",
+      "events": [
+        "onAfterInstall",
+        "userAction"
+      ],
+      "summary": "Sets up the SSO hub. LDAP directory access for TrueNAS is opt-in and stays off unless enabled. A re-run leaves existing settings alone.",
+      "rerun": "converge",
+      "script": "authentik/authentik_hook.ts",
+      "entrypoint": "afterInstall",
+      "timeout": 900,
+      "retries": 0,
+      "surfaces": [
+        "card"
+      ]
+    }
+  ]
+}
