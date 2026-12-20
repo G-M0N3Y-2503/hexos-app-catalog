@@ -76,3 +76,42 @@ test("immich buildOidcConfig produces correct shape", () => {
   // Logo comes from authentik's origin, not the per-provider issuer path
   expect(config.logo_url).toBe("https://sso.example.com/static/favicon-96x96.png");
 });
+
+import { buildOidcConfig as buildJellyfinConfig } from "../jellyfin/jellyfin_sso";
+
+const JELLYFIN_APP = {
+  pk: 1,
+  name: "truenas-jellyfin",
+  appUrl: "http://jellyfin.example.com:8096",
+  redirectUri: "http://jellyfin.example.com:8096/oauth/oidc",
+};
+
+test("jellyfin buildOidcConfig produces correct shape", () => {
+  const config = buildJellyfinConfig(spokeFor("jellyfin-app", JELLYFIN_APP));
+
+  // Identity
+  expect(config.displayName).toBe("Authentik");
+  expect(config.enable).toBe(true);
+
+  // Client credentials from spoke
+  expect(config.clientId).toBe("abc-123-client-id");
+  expect(config.clientSecret).toBe("abc-123-client-secret");
+
+  // OIDC endpoints from spoke
+  expect(config.authorizationEndpoint).toBe("https://sso.example.com/application/o/authorize/");
+  expect(config.tokenEndpoint).toBe("https://sso.example.com/application/o/token/");
+  expect(config.userInfoEndpoint).toBe("https://sso.example.com/application/o/userinfo/");
+  expect(config.metadataAddress).toBe(`${AUTHENTIK}/application/o/jellyfin-app/.well-known/openid-configuration`);
+
+  // Redirect URI from spoke (not manually constructed)
+  expect(config.redirectUri).toBe("http://jellyfin.example.com:8096/oauth/oidc");
+  expect(config.callbackUri).toBe("http://jellyfin.example.com:8096/oauth/oidc");
+
+  // Logout uses the app URL
+  expect(config.logoutUri).toBe("http://jellyfin.example.com:8096/Users/Login/Logout?returnTo=/");
+
+  // Protocol settings
+  expect(config.scope).toBe("openid email name");
+  expect(config.response_type).toBe("code");
+  expect(config.grant_type).toBe("authorization_code");
+});
